@@ -66,4 +66,4 @@ For the MSI, run bundle.py first and extract its Windows ZIP in a clean build fo
 
 ## License
 
-The original application code, tests, build scripts and the Jessica headphones app icon (`Jessica.ico`) are available under the [MIT License](LICENSE). The license grant for the icon applies to that file. Other Jessica Dirt artwork and project branding are reserved. Third-party software retains its respective licenses.
+The original application code, tests and build scripts are available under the [MIT License](LICENSE). Jessica Dirt character artwork, including Jessica.ico, and project branding are excluded from that license. To build with your own branding, replace Jessica.ico before packaging. Third-party software retains its respective licenses.
