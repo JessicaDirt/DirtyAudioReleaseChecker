@@ -56,7 +56,7 @@ def decode(folder, fmt):
     def meter(key):
         return re.search(key+r':\s+([\d.\-inf]+)',summary)[1]
     moments, issues = [], []
-    for t,m,p in re.findall(r't:\s*([\d.e+-]+).*? M:\s*([-\d.inf]+).*?FTPK:\s*(.*?) dBFS',log):
+    for t,m,p in re.findall(r't:\s*([\d.e+-]+).*? M:\s*([-\d.infa]+).*?FTPK:\s*(.*?) dBFS',log):
         moments.append([float(t),max(-100,float(m))])
         if max(map(float,p.split())) > 0:
             issues.append([max(0,float(t)-.1),float(t),'True peak > 0 dBTP'])

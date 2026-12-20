@@ -1,6 +1,20 @@
 # Dirty Audio Release Checker
 
-Inspect WAV and FLAC files locally. The app runs on localhost with no telemetry or online account.
+Check a mix before release. Drop in a mono or stereo WAV or FLAC to hear a passage, compare its frequency balance with the whole track, and find silence or possible clipping. Everything runs locally. Your source file stays untouched.
+
+[**Windows installer**](https://github.com/JessicaDirt/DirtyAudioReleaseChecker/releases/latest) · [**Linux and Windows portable downloads**](https://github.com/JessicaDirt/DirtyAudioReleaseChecker/releases/tag/v0.1.0)
+
+![Waveform, spectrum comparison and loudness history of a 24-second stereo synth demo](docs/overview.png)
+
+### What changed in that section?
+
+Drag across the waveform to compare the **amber selection** with the **mint full track**. In this synthetic demo the strongest frequency shifts from 111 Hz to 879 Hz after the break. The app averages channel power so opposite-phase stereo stays visible. Use **Play selection** and **Mono check** to hear the difference.
+
+### Find the peaks
+
+Choose a flagged region below the charts and click **Zoom to selection**. This view shows 100 milliseconds around a true peak above 0 dBTP. Listen before deciding whether to adjust the mix. The meters report integrated LUFS, loudness range and maximum true peak without prescribing a loudness target.
+
+![Zoomed waveform and spectrum for the flagged region at 4.00–4.10 seconds](docs/peak.png)
 
 ## Windows installer
 
