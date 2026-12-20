@@ -27,6 +27,7 @@ Comment=Inspect waveforms, loudness and stereo balance offline
 Exec="{launcher}"
 Icon={icon}
 Terminal=false
+StartupWMClass=dirty-audio-release-checker
 Categories=AudioVideo;Audio;
 Keywords=Audio;WAV;FLAC;MP3;Spectrum;Loudness;
 {marker}
@@ -46,7 +47,7 @@ def install():
         backup = Path(work)/'old'
         stage.mkdir()
         for filename in ('Start Linux.sh', 'Uninstall Linux.sh', 'Jessica.png',
-                         'app.py', 'portable.py', 'index.html', 'LICENSE', 'README.md'):
+                         'desktop.py', 'app.py', 'portable.py', 'index.html', 'LICENSE', 'README.md'):
             shutil.copy2(source/filename, stage/filename)
         shutil.copytree(source/'runtime', stage/'runtime')
         for path in [*stage.glob('*.sh'), stage/'runtime/bin/python3.12',

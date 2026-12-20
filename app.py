@@ -3,6 +3,7 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import numpy as np
 import imageio_ffmpeg
+import threading
 
 ff = imageio_ffmpeg.get_ffmpeg_exe()
 N = 8192
@@ -106,7 +107,7 @@ def decode(folder, fmt):
     result = subprocess.run([ff,'-nostdin','-hide_banner','-nostats','-xerror',
         '-protocol_whitelist','file','-f',fmt,'-i',str(folder/'input'),
         '-map','0:a:0','-af','ebur128=peak=true','-f','f32le',str(raw)],
-        stderr=subprocess.PIPE)
+        stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     log = result.stderr.decode(errors='replace')
     info = re.search(r'Audio: ([^,\n]+), (\d+) Hz, (mono|stereo|[12] channels), ([^,\n]+)',log.split('Output #')[0])
     if result.returncode or not info or not raw.stat().st_size:
@@ -151,6 +152,10 @@ def decode(folder, fmt):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        if sys.stderr is not None:
+            super().log_message(*args)
+
     def reply(self, body, status=200, mime='application/json'):
         if mime=='application/json':
             body=json.dumps(body,allow_nan=False).encode()
@@ -173,7 +178,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         try:
             if self.path == '/quit':
-                self.server.stopping = True
+                self.server.stopped.set()
                 return self.reply(True)
             n=int(self.headers['Content-Length'])
             if self.path in ('/wav','/flac','/mp3'):
@@ -211,12 +216,27 @@ if __name__=='__main__':
     with HTTPServer(('127.0.0.1',0),Handler) as server:
         host='127.0.0.1:'+str(server.server_port)
         print('http://'+host,flush=True)
-        if '--no-browser' not in sys.argv:
-            webbrowser.open('http://'+host)
-        try:
-            server.stopping = False
-            while not server.stopping:
+        server.stopped = threading.Event()
+        server.timeout = .2
+
+        def serve():
+            while not server.stopped.is_set():
                 server.handle_request()
+
+        try:
+            if '--no-browser' in sys.argv or '--browser' in sys.argv:
+                if '--browser' in sys.argv:
+                    webbrowser.open('http://'+host)
+                serve()
+            else:
+                import desktop
+                worker = threading.Thread(target=serve)
+                worker.start()
+                try:
+                    desktop.show('http://'+host, server.stopped)
+                finally:
+                    server.stopped.set()
+                    worker.join()
         except KeyboardInterrupt:
             pass
         finally:

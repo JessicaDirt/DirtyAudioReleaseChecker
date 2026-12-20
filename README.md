@@ -2,7 +2,7 @@
 
 Check a mix before release. Drop in a mono or stereo WAV, FLAC or MP3 to hear a passage, compare its frequency balance with the whole track, and find silence or possible clipping. Everything runs locally. Your source file stays untouched.
 
-[**Windows installer**](https://github.com/JessicaDirt/DirtyAudioReleaseChecker/releases/latest) · [**Linux and Windows portable downloads**](https://github.com/JessicaDirt/DirtyAudioReleaseChecker/releases/tag/v0.1.2)
+[**Windows installer**](https://github.com/JessicaDirt/DirtyAudioReleaseChecker/releases/latest) · [**Linux and Windows portable downloads**](https://github.com/JessicaDirt/DirtyAudioReleaseChecker/releases/tag/v0.1.3)
 
 ![Waveform, spectrum comparison and loudness history of a 24-second stereo synth demo](docs/overview.png)
 
@@ -18,30 +18,30 @@ Choose a flagged region below the charts and click **Zoom to selection**. This v
 
 ## Linux installer
 
-Download the [Linux x64 setup ZIP](https://github.com/JessicaDirt/DirtyAudioReleaseChecker/releases/download/v0.1.2/DirtyAudioChecker-Linux-Setup-x64.zip), extract it, then double-click **Install Linux.sh** and choose **Run**. If needed, enable executable permissions in Properties first. Search your applications menu for **Dirty Audio Release Checker** with Jessica’s headphone icon. You can delete the extracted copy afterward.
+Download the [Linux x64 setup ZIP](https://github.com/JessicaDirt/DirtyAudioReleaseChecker/releases/download/v0.1.3/DirtyAudioChecker-Linux-x64.zip), extract it, then double-click **Install Linux.sh** and choose **Run**. If needed, enable executable permissions in Properties first. Search your applications menu for **Dirty Audio Release Checker** with Jessica’s headphone icon. You can delete the extracted copy afterward.
 
 Setup works offline for your user and installs under `~/.local/share/dirty-audio-release-checker` (or your XDG data directory). To update, quit the app and run the new installer. To remove it, quit and run **Uninstall Linux.sh** from the extracted or installed folder. The portable **Start Linux.sh** option is also included.
 
 ## Windows installer
 
-Open [Releases](https://github.com/JessicaDirt/DirtyAudioReleaseChecker/releases/latest) and download **DirtyAudioChecker-Setup-x64.msi**. Double-click the MSI, then open **Dirty Audio Release Checker** from Start. Leave its console window open. If your browser does not open, use the local address printed there. Click **Quit app** before uninstalling from Windows Settings → Apps.
+Open [Releases](https://github.com/JessicaDirt/DirtyAudioReleaseChecker/releases/latest) and download **DirtyAudioChecker-Setup-x64.msi**. Double-click the MSI, then open **Dirty Audio Release Checker** from Start. The desktop window uses Microsoft Edge WebView2 Runtime. Click **Quit app** before uninstalling from Windows Settings → Apps.
 
-The installer is unsigned. Windows may show a security prompt. Installation, WAV and FLAC analysis, shutdown and removal were tested offline under Wine 9 with Linux Chrome. Version 0.1.0 was installed and used on Windows. Version 0.1.2 for Windows has been tested under Wine only.
+The installer is unsigned. Windows may show a security prompt. Installation, WAV and FLAC analysis, shutdown and removal were tested offline under Wine 9 with Linux Chrome. Version 0.1.0 was installed and used on Windows. For 0.1.3 the Windows desktop window and taskbar icon still need native Windows verification.
 
 ## Portable ZIPs
 
-[Portable downloads are available in v0.1.2](https://github.com/JessicaDirt/DirtyAudioReleaseChecker/releases/tag/v0.1.2).
+[Portable downloads are available in v0.1.3](https://github.com/JessicaDirt/DirtyAudioReleaseChecker/releases/tag/v0.1.3).
 
 1. Copy the ZIP for your operating system to the computer, including by USB if offline. Use Extract All or Extract Here into a **new folder**. Keep the runtime folder next to the launcher.
 2. **Windows x64** — double-click **Start Windows.cmd**. Leave the console open. No commands are needed.
 3. **Linux x86-64** — double-click **Start Linux.sh** and choose Run. If it opens as text, use Properties → Permissions → Allow executing file as program, then right-click → Run as a Program. Use a local drive that allows programs to run.
-4. Click **Quit app** before closing the tab. Closing the tab alone leaves the server running.
+4. Close the desktop window or click **Quit app**. In browser mode use **Quit app** before closing the tab.
 
-A modern local browser is required. No separate Python, FFmpeg, pip, administrator privileges, or internet connection needed. The package runs in place. Move the whole folder when stopped or delete it to uninstall. Use the same launcher after moving. Linux requires glibc, not Alpine/musl. ARM and 32-bit systems aren't supported. If a start fails, check that extraction completed and the files are allowed to run.
+The Linux window uses system GTK 3 and WebKitGTK 4.1 or 4.0. Windows uses Edge WebView2. If the desktop runtime is missing, the launcher can offer browser mode. No separate Python, FFmpeg, pip, administrator privileges, or internet connection needed. The package runs in place. Move the whole folder when stopped or delete it to uninstall. Use the same launcher after moving. Linux requires glibc, not Alpine/musl. ARM and 32-bit systems aren't supported. If a start fails, check that extraction completed and the files are allowed to run.
 
 ### Inspect
 
-The app opens a browser on 127.0.0.1. If needed, open the printed address. Use one tab and one file at a time. Drop a WAV or FLAC. Drag across the waveform to compare the amber selection with the green track. Zoom to selection and drag again for detail. Full view restores the entire time axis. Click to seek. Choose an inspection region below the charts to select it. Play selection stops approximately at its end. Browser codec support determines audition availability. Mono check averages stereo for listening only.
+The app opens a dedicated window backed by a local server on 127.0.0.1. Each window handles one file at a time. Drop a WAV or FLAC. Drag across the waveform to compare the amber selection with the green track. Zoom to selection and drag again for detail. Full view restores the entire time axis. Click to seek. Choose an inspection region below the charts to select it. Play selection stops approximately at its end. Browser codec support determines audition availability. Mono check averages stereo for listening only.
 
 Quit app stops the server and removes temporary files. Allow disk space for a local copy and decoded float PCM (4 bytes per channel per sample). Forced shutdown can leave temporary data behind. Analysis runs offline and never writes to the original.
 
@@ -78,7 +78,7 @@ For developers only, use a separate Python environment with requirements.txt and
 
 Portable CPython 3.12.10, NumPy 1.26.4, imageio-ffmpeg 0.6.0 with FFmpeg 7.0.2 (Linux) or 7.1 (Windows). License notices are in runtime and the package dist-info folders. FFmpeg is a separate executable. See https://ffmpeg.org/ and https://github.com/imageio/imageio-ffmpeg for sources and builds.
 
-For a developer rebuild with bundle.py, supply kits/python.zip (python.org python-3.12.10-embed-amd64.zip), kits/python.tar.gz (Astral python-build-standalone release 20250409, CPython 3.12.10 x86_64-unknown-linux-gnu install_only_stripped), and the matching x64 PyPI wheels for both packages in kits/linux and kits/windows. This is unnecessary for normal use.
+For a developer rebuild with bundle.py, add webviewpy 1.5.1 (MIT) from PyPI to kits/windows and supply kits/python.zip (python.org python-3.12.10-embed-amd64.zip), kits/python.tar.gz (Astral python-build-standalone release 20250409, CPython 3.12.10 x86_64-unknown-linux-gnu install_only_stripped), and the matching x64 PyPI wheels for both packages in kits/linux and kits/windows. This is unnecessary for normal use.
 
 For the MSI, run bundle.py first and extract its Windows ZIP in a clean build folder. Run make_msi.py there with Python 3 and wixl on PATH. It packages the entire DirtyAudioChecker subdirectory.
 

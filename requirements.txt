@@ -1,2 +1,3 @@
 numpy>=1.23
 imageio-ffmpeg>=0.5
+webviewpy==1.5.1; sys_platform == "win32"

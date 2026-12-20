@@ -1,7 +1,7 @@
 @echo off
 setlocal
-if not exist "%~dp0runtime\python.exe" goto failed
-"%~dp0runtime\python.exe" -I -S -B "%~dp0portable.py"
+if not exist "%~dp0runtime\pythonw.exe" goto failed
+start "" "%~dp0runtime\pythonw.exe" -I -S -B "%~dp0portable.py"
 if errorlevel 1 goto failed
 exit /b 0
 :failed

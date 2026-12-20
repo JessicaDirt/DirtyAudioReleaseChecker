@@ -8,7 +8,7 @@ for osname in ('linux','windows'):
     runtime = prefix+'runtime/'
     with zipfile.ZipFile('DirtyAudioChecker-'+title+'-x64.zip','w',zipfile.ZIP_DEFLATED,compresslevel=5) as out:
         launcher = 'Start Linux.sh' if osname=='linux' else 'Start Windows.cmd'
-        for file in (launcher,'LICENSE','Jessica.ico','app.py','index.html','portable.py','README.md','requirements.txt','check.py','bundle.py'):
+        for file in (launcher,'desktop.py','LICENSE','Jessica.ico','app.py','index.html','portable.py','README.md','requirements.txt','check.py','bundle.py'):
             out.write(file,prefix+file)
         if osname == 'linux':
             for file in ('Install Linux.sh', 'Uninstall Linux.sh', 'linux_setup.py', 'Jessica.png'):
@@ -31,10 +31,12 @@ for osname in ('linux','windows'):
                         continue
                     add(name,py.extractfile(item).read(),name=='bin/python3.12')
         wheels=sorted(Path('kits',osname).glob('*.whl'))
-        assert len(wheels)==2
+        assert len(wheels) == (3 if osname == 'windows' else 2)
         for path in wheels:
             with zipfile.ZipFile(path) as wheel:
                 for name in wheel.namelist():
+                    if name.startswith('webviewpy/platform/') and '/win32/x64/' not in name:
+                        continue
                     if name.endswith('/') or '/tests/' in name or '.data/scripts/' in name:
                         continue
                     add('packages/'+name,wheel.read(name),'/binaries/ffmpeg-' in name)
