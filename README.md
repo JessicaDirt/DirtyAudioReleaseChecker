@@ -1,0 +1,40 @@
+# Dirty Audio Release Checker
+
+Inspect WAV and FLAC files locally. The app runs on localhost with no telemetry or online account.
+
+## Windows installer
+
+Open [Releases](https://github.com/JessicaDirt/DirtyAudioReleaseChecker/releases/latest) and download **DirtyAudioChecker-Setup-x64.msi**. Double-click the MSI, then open **Dirty Audio Release Checker** from Start. Leave its console window open. If your browser does not open, use the local address printed there. Click **Quit app** before uninstalling from Windows Settings → Apps.
+
+The installer is unsigned. Windows may show a security prompt. Installation, WAV and FLAC analysis, shutdown and removal were tested offline under Wine 9 with Linux Chrome. Native Windows testing is pending.
+
+## Portable ZIPs
+
+1. Copy the ZIP for your operating system to the computer, including by USB if offline. Use Extract All or Extract Here into a **new folder**. Keep the runtime folder next to the launcher.
+2. **Windows x64** — double-click **Start Windows.cmd**. Leave the console open. No commands are needed.
+3. **Linux x86-64** — double-click **Start Linux.sh** and choose Run. If it opens as text, use Properties → Permissions → Allow executing file as program, then right-click → Run as a Program. Use a local drive that allows programs to run.
+4. Click **Quit app** before closing the tab. Closing the tab alone leaves the server running.
+
+A modern local browser is required. No separate Python, FFmpeg, pip, administrator privileges, or internet connection needed. The package runs in place. Move the whole folder when stopped or delete it to uninstall. Use the same launcher after moving. Linux requires glibc, not Alpine/musl. ARM and 32-bit systems aren't supported. Native Windows testing is pending. If a start fails, check that extraction completed and the files are allowed to run.
+
+### Inspect
+
+The app opens a browser on 127.0.0.1. If needed, open the printed address. Use one tab and one file at a time. Drop a WAV or FLAC. Drag across the waveform to compare the amber selection with the green track. Zoom to selection and drag again for detail. Full view restores the entire time axis. Click to seek. Choose an inspection region below the charts to select it. Play selection stops approximately at its end. Browser codec support determines audition availability. Mono check averages stereo for listening only.
+
+Quit app stops the server and removes temporary files. Allow disk space for a local copy and decoded float PCM (4 bytes per channel per sample). Forced shutdown can leave temporary data behind. Analysis runs offline and never writes to the original.
+
+### Reading the charts
+
+Waveform shows extremes across channels, clipped visually at ±1. Spectrum averages linear FFT power across channels and time before conversion to dB. Non-overlapping Hann frames with an end-aligned last frame, short regions zero-padded. Peak excludes DC. Very short selections have limited frequency resolution. FFmpeg EBU R128 reports track loudness and maximum true peak to 0.1 dB. Below gate includes clips too short for a 400 ms block. LRA is hidden below 3 seconds or below gate and is less useful for short clips. Silence uses 100 ms blocks. Near-full-scale samples and positive rounded true peaks are inspection hints, not proof of clipping. No loudness target is applied.
+
+### Optional regression test
+
+For developers only, use a separate Python environment with requirements.txt and Google Chrome installed. Use that Python to run -m pip install playwright and then check.py. It starts app.py --no-browser, opens headless Chrome, and checks synthetic audio, selection, zoom, playback timing, decode recovery and source hashes. Linux tested. Windows unverified.
+
+### Included software and rebuild inputs
+
+Portable CPython 3.12.10, NumPy 1.26.4, imageio-ffmpeg 0.6.0 with FFmpeg 7.0.2 (Linux) or 7.1 (Windows). License notices are in runtime and the package dist-info folders. FFmpeg is a separate executable. See https://ffmpeg.org/ and https://github.com/imageio/imageio-ffmpeg for sources and builds.
+
+For a developer rebuild with bundle.py, supply kits/python.zip (python.org python-3.12.10-embed-amd64.zip), kits/python.tar.gz (Astral python-build-standalone release 20250409, CPython 3.12.10 x86_64-unknown-linux-gnu install_only_stripped), and the matching x64 PyPI wheels for both packages in kits/linux and kits/windows. This is unnecessary for normal use.
+
+For the MSI, extract the Windows ZIP in a clean build folder. Run make_msi.py there with Python 3 and wixl on PATH. It packages the entire DirtyAudioChecker subdirectory.

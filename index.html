@@ -1,0 +1,137 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Dirty Audio Release Checker</title>
+<style>
+*{box-sizing:border-box}body{background:#101216;color:#eef1f5;font:14px system-ui;margin:20px auto;padding:0 3%;max-width:1500px}
+header,section,.row,aside{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{margin-bottom:18px}h1{font-size:21px;letter-spacing:-.6px;margin:0 auto 0 0}
+b,.mint{color:#69e1c2}.gold{color:#ffbd68}
+button,label.pick,select{color:inherit;font:inherit;background:#282e37;border:1px solid #404752;border-radius:6px;padding:7px 12px;cursor:pointer}
+button:hover,label.pick:hover{border-color:#69e1c2}label.pick{background:#69e1c2;color:#102320;font-weight:650}
+article,section,aside{background:#191d23;border:1px solid #303640;padding:14px 18px;border-radius:10px;margin:12px 0}
+section{justify-content:space-between}strong{display:block;font:600 22px monospace;color:white;margin-top:5px}
+small,section,aside,#state{color:#adb8c6;font-size:13px}h2{font-size:15px;margin:0 auto 0 0}
+canvas{width:100%;height:165px;display:block;touch-action:none}#wave{cursor:crosshair}#freq{height:245px}#loud{height:125px}
+#state{overflow-wrap:anywhere}#empty{text-align:center;padding:15vh 0;border:2px dashed #414955;border-radius:12px}
+[hidden]{display:none}select{max-width:100%}audio{height:34px;width:290px}body.over{outline:2px dashed #69e1c2}
+</style>
+<header><h1><b>Dirty Audio</b> Release Checker</h1><small>Offline · WAV / FLAC</small>
+<label class="pick">Open audio<input hidden type=file accept=".wav,.flac" id=file></label><button id="quit">Quit app</button></header>
+<div id=state role=status></div>
+<div id=empty><h2>Drop a WAV or FLAC here</h2><p>Mono or stereo · Your original stays untouched</p></div>
+<main hidden>
+<section id=meters></section>
+<article><div class=row><h2>Waveform <small>Combined min / max · amplitude (FS) · time (s)</small></h2>
+<button id=zoom>Zoom to selection</button><button id=reset>Full view</button><button id=clear>Clear</button></div>
+<canvas id=wave></canvas>
+<div class=row><audio controls></audio><label><input type=checkbox id=mono> Mono check</label>
+<button id=play>Play selection</button><span id=range class=gold>Drag across the waveform to compare</span></div></article>
+<article><div class=row><h2>Average power spectrum <small>Channel mean · dBFS/bin · log frequency (Hz)</small></h2>
+<span class=mint id=full></span><span class=gold id=part></span></div><canvas id=freq></canvas>
+<small>8192-point FFT · Hann window · full-scale sine reference · display floor −120 dBFS</small></article>
+<article><h2>Momentary loudness <small>EBU R128 · 400 ms · LUFS · track time (s)</small></h2><canvas id=loud></canvas></article>
+<aside><select id=issues></select> Choose a region to inspect · Silence ≤ −80 dBFS for ≥ 0.2 s · Near full scale ≥ 0.99996 FS may indicate clipping</aside>
+</main>
+<script>
+const $=s=>document.querySelector(s), wave=$('#wave'),audio=$('audio'),mint='#69e1c2',gold='#ffbd68'
+let d,view,sel,trace,points,start,ctx,gain,source,url,stopAt,serial=0,busy=false
+async function post(path,body){
+ let r=await fetch('/'+path,{method:'POST',body}),v=await r.json()
+ if(!r.ok)throw Error(v)
+ return v
+}
+$('#quit').onclick=async()=>{
+ try{
+  await post('quit','')
+  audio.pause()
+  if(url)URL.revokeObjectURL(url)
+  document.body.textContent='Dirty Audio Release Checker stopped. You can close this tab.'
+ }catch(e){message('Could not confirm shutdown. Check whether the app is still running.')}
+}
+function message(s){$('#state').textContent=s}
+async function openFile(f){
+ if(!f||busy)return
+ let ext=f.name.split('.').pop().toLowerCase()
+ if(!['wav','flac'].includes(ext))return message('Choose WAV or FLAC')
+ busy=true;serial++;audio.pause();d=null;sel=trace=stopAt=null
+ $('main').hidden=true;$('#empty').hidden=true;message('Analyzing '+f.name+' …')
+ try{
+ d=await post(ext,f)
+ if(url)URL.revokeObjectURL(url)
+ audio.src=url=URL.createObjectURL(f)
+ message(f.name+'   ·   '+d.duration.toFixed(3)+' s')
+ let values=[['Integrated',+d.integrated<=-70?'Below gate':d.integrated+' LUFS'],['Loudness range',d.duration<3||+d.integrated<=-70?'—':d.lra+' LU'],['Max true peak',d.tp+' dBTP'],['Sample rate',d.rate+' Hz'],['Bit depth',d.bits||'—'],['Channels',d.channels===1?'1 mono':'2 stereo']]
+ $('#meters').replaceChildren(...values.map(([k,v])=>{let box=document.createElement('div');box.textContent=k;let val=document.createElement('strong');val.textContent=v;box.append(val);return box}))
+ let list=$('#issues');list.replaceChildren(new Option(d.issues.length+' inspection regions',''))
+ d.issues.forEach(([a,b,label],i)=>list.add(new Option(label+' · '+a.toFixed(2)+'–'+b.toFixed(2)+' s',i)))
+ $('main').hidden=false;home()
+ }catch(e){message(e.message);$('#empty').hidden=false}finally{busy=false}
+}
+$('#file').onchange=e=>{openFile(e.target.files[0]);e.target.value=''}
+window.ondragover=e=>{e.preventDefault();document.body.className='over'}
+window.ondragleave=()=>document.body.className=''
+window.ondrop=e=>{e.preventDefault();window.ondragleave();openFile(e.dataTransfer.files[0])}
+function plot(canvas,ticks,labels,lo,hi){
+ let w=canvas.width=canvas.clientWidth,h=canvas.height=canvas.clientHeight,c=canvas.getContext('2d')
+ let X=u=>48+u*(w-80),Y=v=>10+(hi-Math.min(hi,Math.max(lo,v)))/(hi-lo)*(h-36)
+ c.font='11px monospace';c.fillStyle='#a7b4c3';c.strokeStyle='#313943';c.textAlign='right'
+ c.beginPath()
+ for(let v of ticks){c.fillText(v,40,Y(v)+4);c.moveTo(48,Y(v));c.lineTo(w-32,Y(v))}
+ c.textAlign='center'
+ for(let [u,t] of labels){c.fillText(t,X(u),h-7);c.moveTo(X(u),10);c.lineTo(X(u),h-26)}
+ c.stroke()
+ function line(arr,color){c.strokeStyle=color;c.lineWidth=1.4;c.beginPath();for(let [u,v] of arr)c.lineTo(X(u),Y(v));c.stroke()}
+ return {X,Y,c,line}
+}
+function times(a,b){return Array.from({length:6},(_,i)=>[i/5,(a+(b-a)*i/5).toFixed(b-a<1?3:2)])}
+function waveform(){
+ let [a,b]=view,u=t=>(t-a)/(b-a),{X,Y,c,line}=plot(wave,[-1,-.5,0,.5,1],times(a,b),-1,1)
+ c.fillStyle=mint
+ points.forEach(([l,h],i)=>c.fillRect(X(i/points.length),Y(h),Math.max(1,X(1/points.length)-48),Math.max(1,Y(l)-Y(h))))
+ if(sel){c.fillStyle='#ffbd6844';c.fillRect(X(u(sel[0])),10,X(u(sel[1]))-X(u(sel[0])),Y(-1)-10)}
+ if(audio.currentTime>=a&&audio.currentTime<=b)line([[u(audio.currentTime),-1],[u(audio.currentTime),1]],'white')
+}
+function draw(){
+ if(!d)return
+ waveform()
+ let top=d.rate/2,low=Math.min(10,top/10),log=f=>Math.log(f/low)/Math.log(top/low)
+ let ticks=[10,20,50,100,200,500,1000,2000,5000,10000,20000,50000,100000].filter(f=>f<=top&&f>=low)
+ let {line}=plot($('#freq'),[0,-20,-40,-60,-80,-100,-120],ticks.map(f=>[log(f),f>=1000?f/1000+'k':f]),-120,6)
+ function spectrum(s,color){line(s.db.map((v,i)=>[log(i*top/4096),v]).filter(p=>p[0]>=0),color)}
+ spectrum(d.spec,mint);if(trace)spectrum(trace,gold)
+ let peak=s=>s.peak?s.peak+' Hz':'silence'
+ $('#full').textContent='Track peak · '+peak(d.spec)
+ $('#part').textContent=trace?'Selection peak · '+peak(trace):''
+ $('#range').textContent=sel?sel.map(t=>t.toFixed(3)).join(' – ')+' s':'Drag across the waveform to compare'
+ plot($('#loud'),[0,-20,-40,-60,-80],times(0,d.duration),-80,5).line(d.moments.filter(p=>p[0]>=.399).map(([t,m])=>[t/d.duration,m]),mint)
+}
+function home(){view=[0,d.duration];points=d.wave;draw()}
+$('#reset').onclick=()=>{serial++;home();if(sel&&!trace)compare(...sel)}
+$('#clear').onclick=()=>{serial++;sel=trace=stopAt=null;draw()}
+async function compare(a,b){
+ let id=++serial;stopAt=null;sel=[a,b];trace=null;draw()
+ try{let s=await post('spec',JSON.stringify(sel));if(id===serial){trace=s;draw()}}catch(e){message(e.message)}
+}
+$('#zoom').onclick=async()=>{
+ if(!sel)return
+ let id=++serial,span=sel
+ try{let p=await post('wave',JSON.stringify(span));if(id===serial){points=p;view=span;draw();if(!trace)compare(...span)}}catch(e){message(e.message)}
+}
+$('#issues').onchange=e=>{if(e.target.value!==''){home();let [a,b]=d.issues[e.target.value];compare(a,b);audio.currentTime=a}}
+function time(e){return view[0]+Math.min(1,Math.max(0,(e.clientX-wave.getBoundingClientRect().left-48)/(wave.width-80)))*(view[1]-view[0])}
+wave.onpointerdown=e=>{wave.setPointerCapture(e.pointerId);start=time(e);serial++;trace=null}
+wave.onpointermove=e=>{if(start!=null){sel=[start,time(e)].sort((a,b)=>a-b);waveform()}}
+wave.onpointerup=e=>{
+ let [a,b]=[start,time(e)].sort((a,b)=>a-b);start=null
+ if(b-a<2/d.rate){$('#clear').click();audio.currentTime=a}else compare(a,b)
+}
+wave.onpointercancel=()=>{start=null;$('#clear').click()}
+window.onresize=draw
+$('#mono').onchange=()=>{
+ if(!ctx){ctx=new AudioContext();source=ctx.createMediaElementSource(audio);gain=ctx.createGain();gain.channelCountMode='explicit';source.connect(gain).connect(ctx.destination)}
+ ctx.resume();gain.channelCount=$('#mono').checked?1:2
+}
+$('#play').onclick=()=>{if(sel){audio.currentTime=sel[0];stopAt=sel[1];audio.play().catch(()=>message('Playback unavailable for this encoding'))}}
+audio.onplay=()=>{ctx?.resume();function tick(){if(audio.paused)return;if(stopAt!=null&&audio.currentTime>=stopAt)audio.pause();if(d)waveform();requestAnimationFrame(tick)}tick()}
+audio.onpause=()=>stopAt=null
+audio.onseeked=()=>{if(d)waveform()}
+</script>
