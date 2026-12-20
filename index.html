@@ -13,20 +13,30 @@ small,section,aside,#state{color:#adb8c6;font-size:13px}h2{font-size:15px;margin
 canvas{width:100%;height:165px;display:block;touch-action:none}#wave{cursor:crosshair}#freq{height:245px}#loud{height:125px}
 #state{overflow-wrap:anywhere}#empty{text-align:center;padding:15vh 0;border:2px dashed #414955;border-radius:12px}
 [hidden]{display:none}select{max-width:100%}audio{height:34px;width:290px}body.over{outline:2px dashed #69e1c2}
+#checks{line-height:1.65}#comparison,#blocks{margin-top:8px}#difference{flex:1;min-width:200px;overflow-wrap:anywhere}
+#spectrum{display:grid;grid-template-columns:minmax(0,1fr) 205px;gap:18px;align-items:center}
+#bands div{display:flex;justify-content:space-between;padding:5px 2px;border-bottom:2px solid transparent;background:linear-gradient(#69e1c2,#69e1c2) left bottom/var(--fill,0%) 2px no-repeat;font-variant-numeric:tabular-nums}
+@media(max-width:850px){#spectrum{grid-template-columns:100%}#bands{display:grid;grid-template-columns:repeat(2,1fr);gap:5px 16px}}
 </style>
-<header><h1><b>Dirty Audio</b> Release Checker</h1><small>Offline · WAV / FLAC</small>
-<label class="pick">Open audio<input hidden type=file accept=".wav,.flac" id=file></label><button id="quit">Quit app</button></header>
-<div id=state role=status></div>
-<div id=empty><h2>Drop a WAV or FLAC here</h2><p>Mono or stereo · Your original stays untouched</p></div>
+<header><h1><b>Dirty Audio</b> Release Checker</h1><small>Offline · WAV / FLAC / MP3</small>
+<label class="pick">Open audio<input hidden type=file accept=".wav,.flac,.mp3" id=file></label><button id="quit">Quit app</button></header>
+<div class=row><b id=lossy class=gold hidden>Lossy source</b><div id=state role=status></div></div>
+<div id=empty><h2>Drop a WAV, FLAC or MP3 here</h2><p>Mono or stereo · Your original stays untouched</p></div>
 <main hidden>
 <section id=meters></section>
+<article id=checks>
+<div class=row><b id=trim></b><small id=edges></small></div>
+<div id=stereo></div><div id=dynamics></div>
+<div class=row id=blocks></div>
+<div class=row id=comparison><button id=pin>Use as reference</button><button id=forget hidden>Clear reference</button><span id=difference class=mint></span></div>
+</article>
 <article><div class=row><h2>Waveform <small>Combined min / max · amplitude (FS) · time (s)</small></h2>
 <button id=zoom>Zoom to selection</button><button id=reset>Full view</button><button id=clear>Clear</button></div>
 <canvas id=wave></canvas>
 <div class=row><audio controls></audio><label><input type=checkbox id=mono> Mono check</label>
 <button id=play>Play selection</button><span id=range class=gold>Drag across the waveform to compare</span></div></article>
 <article><div class=row><h2>Average power spectrum <small>Channel mean · dBFS/bin · log frequency (Hz)</small></h2>
-<span class=mint id=full></span><span class=gold id=part></span></div><canvas id=freq></canvas>
+<span class=mint id=full></span><span class=gold id=part></span></div><div id=spectrum><canvas id=freq></canvas><div><b id=leader></b><div id=bands></div><small>Track · dB relative to total band power</small></div></div>
 <small>8192-point FFT · Hann window · full-scale sine reference · display floor −120 dBFS</small></article>
 <article><h2>Momentary loudness <small>EBU R128 · 400 ms · LUFS · track time (s)</small></h2><canvas id=loud></canvas></article>
 <aside><select id=issues></select> Choose a region to inspect · Silence ≤ −80 dBFS for ≥ 0.2 s · Near full scale ≥ 0.99996 FS may indicate clipping</aside>
@@ -48,14 +58,108 @@ $('#quit').onclick=async()=>{
  }catch(e){message('Could not confirm shutdown. Check whether the app is still running.')}
 }
 function message(s){$('#state').textContent=s}
+const bandNames=['Sub','Bass','Low-mid','Mid','High-mid','Highs']
+const boundaries=['20–60','60–250','250–500','500–2k','2k–6k','6k–20k']
+const signed=value=>(value>0?'+':'')+value.toFixed(1)
+function clock(seconds){
+ const ticks=Math.round(seconds*10)
+ return Math.floor(ticks/600)+':'+(ticks%600/10).toFixed(1).padStart(4,'0')
+}
+function stereo(stats){
+ if(d.channels===1)return 'Mono file'
+ const {correlation:c,balance:b,levels}=stats
+ if(stats.rms===null)return 'Stereo · silent'
+ if(b===null)return (levels[0]===null?'Left':'Right')+' channel silent'
+ const width=c===null?'Width unavailable':c<0?'Possible phase trouble — try Mono check':
+     c>=.95?'Very mono':c>=.75?'Narrow stereo':c>=.35?'Moderate width':'Wide stereo'
+ const balance=Math.abs(b)<.55?'Balanced':b>0?'Left louder':'Right louder'
+ return width+' · '+balance+' · L/R correlation '+(c===null?'—':c.toFixed(3))+' · L minus R '+signed(b)+' dB'
+}
+function renderBands(){
+ const bands=d.spec.bands
+ const ranked=bands.map((v,i)=>({v,i})).filter(item=>item.v!==null).sort((a,b)=>b.v-a.v)
+ const top=ranked[0]
+ $('#leader').textContent=!top?'No band energy':bandNames[top.i]+' leads'+
+     (ranked.length>1?' by '+(top.v-ranked[1].v).toFixed(1)+' dB':'')
+ $('#bands').replaceChildren(...bands.map((level,i)=>{
+   const row=document.createElement('div')
+   row.title=boundaries[i]+' Hz'
+   row.textContent=bandNames[i]
+   const number=document.createElement('span')
+   number.textContent=level===null?'—':level.toFixed(1)
+   row.append(number)
+   if(level!==null)row.style.setProperty('--fill',Math.max(0,100+(level-top.v)*3)+'%')
+   return row
+ }))
+}
+function inspect(start,end){
+ home()
+ compare(start,end)
+ audio.currentTime=start
+}
+function renderChecks(){
+ const {trim:t,stats:s}=d
+ $('#trim').textContent=t?(t.first<.05&&t.tail<=.5?'Keep full track':'Suggested cut · keep '+clock(t.first)+' to '+clock(t.end)):'No sound above −50 dBFS'
+ $('#edges').textContent=t?'Head '+t.first.toFixed(2)+' s · Tail '+t.tail.toFixed(2)+' s · First / last above −50 dBFS '+t.first.toFixed(2)+' / '+t.last.toFixed(2)+' s':''
+ $('#stereo').textContent=stereo(s)
+ $('#stereo').className=s.correlation<0?'gold':''
+ const crest=s.crest
+ $('#dynamics').textContent=crest===null?'Silence · RMS −∞ dBFS':
+    (crest<8?'Dense':crest<14?'Moderate peak contrast':'Pronounced peaks')+' · Crest '+crest.toFixed(1)+' dB · RMS '+s.rms.toFixed(1)+' dBFS'+
+    (s.dc.length?' · Check DC offset (≥1% FS) '+s.dc.map(i=>d.channels===1?'mono':['L','R'][i]).join(', '):'')
+ const blocks=$('#blocks')
+ blocks.replaceChildren()
+ const sorted=s.sections.slice().sort((a,b)=>(b.rms??-Infinity)-(a.rms??-Infinity))
+ if(sorted.length<2)blocks.textContent='Section comparison needs two full 10 s blocks'
+ else for(const [label,item] of [['Loudest',sorted[0]],['Quietest',sorted.at(-1)]]){
+   const button=document.createElement('button')
+   button.textContent=label+' '+clock(item.start)+'–'+clock(item.start+10)+' · '+(item.rms===null?'Silent':item.rms.toFixed(1)+' dBFS RMS')
+   button.onclick=()=>inspect(item.start,item.start+10)
+   blocks.append(button)
+ }
+ renderBands()
+ renderComparison()
+}
+let reference=null
+function renderComparison(){
+ $('#forget').hidden=!reference
+ $('#pin').textContent=reference?'Replace reference':'Use as reference'
+ const result=$('#difference')
+ if(!reference){result.textContent='Save this mix, then open another file to compare.';return}
+ if(reference.id===d.id){result.textContent=reference.name+' saved · Open the next mix or master.';return}
+ const changes=[]
+ if(+d.integrated>-70&&reference.lufs>-70)changes.push(signed(d.integrated-reference.lufs)+' LU loudness')
+ else changes.push('Loudness below gate')
+ d.spec.bands.forEach((level,i)=>{
+   const base=reference.bands[i]
+   if(level===null||base===null||Math.max(level,base)<-60)return
+   if(Math.min(d.rate,reference.rate)<40000&&d.rate!==reference.rate)return
+   const change=level-base
+   if(Math.abs(change)>=.5)changes.push(bandNames[i]+' '+signed(change)+' dB')
+ })
+ if(d.trim&&reference.trim){
+   const delta=d.trim.tail-reference.trim.tail
+   changes.push(Math.abs(delta)<.05?'Same tail':'Tail '+Math.abs(delta).toFixed(1)+' s '+(delta<0?'shorter':'longer'))
+ }
+ result.textContent='Current vs '+reference.name+' · '+changes.join(' · ')
+}
+$('#pin').onclick=()=>{
+ reference={id:d.id,name:d.name,lufs:+d.integrated,rate:d.rate,bands:d.spec.bands,trim:d.trim}
+ renderComparison()
+}
+$('#forget').onclick=()=>{reference=null;renderComparison()}
+let trackId=0
+
 async function openFile(f){
  if(!f||busy)return
  let ext=f.name.split('.').pop().toLowerCase()
- if(!['wav','flac'].includes(ext))return message('Choose WAV or FLAC')
- busy=true;serial++;audio.pause();d=null;sel=trace=stopAt=null
+ if(!['wav','flac','mp3'].includes(ext))return message('Choose WAV, FLAC or MP3')
+ $('#lossy').hidden=true;busy=true;serial++;audio.pause();d=null;sel=trace=stopAt=null
  $('main').hidden=true;$('#empty').hidden=true;message('Analyzing '+f.name+' …')
  try{
  d=await post(ext,f)
+ $('#lossy').hidden=!d.lossy
+ d.name=f.name+(d.lossy?' (Lossy source)':'');d.id=++trackId;renderChecks()
  if(url)URL.revokeObjectURL(url)
  audio.src=url=URL.createObjectURL(f)
  message(f.name+'   ·   '+d.duration.toFixed(3)+' s')
@@ -116,7 +220,7 @@ $('#zoom').onclick=async()=>{
  let id=++serial,span=sel
  try{let p=await post('wave',JSON.stringify(span));if(id===serial){points=p;view=span;draw();if(!trace)compare(...span)}}catch(e){message(e.message)}
 }
-$('#issues').onchange=e=>{if(e.target.value!==''){home();let [a,b]=d.issues[e.target.value];compare(a,b);audio.currentTime=a}}
+$('#issues').onchange=e=>{if(e.target.value!==''){inspect(...d.issues[e.target.value])}}
 function time(e){return view[0]+Math.min(1,Math.max(0,(e.clientX-wave.getBoundingClientRect().left-48)/(wave.width-80)))*(view[1]-view[0])}
 wave.onpointerdown=e=>{wave.setPointerCapture(e.pointerId);start=time(e);serial++;trace=null}
 wave.onpointermove=e=>{if(start!=null){sel=[start,time(e)].sort((a,b)=>a-b);waveform()}}

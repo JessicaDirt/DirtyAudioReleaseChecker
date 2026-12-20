@@ -4,7 +4,7 @@ from pathlib import Path
 from xml.etree.ElementTree import Element, SubElement as add, ElementTree
 name='Dirty Audio Release Checker'
 root=Element('Wix',xmlns='http://schemas.microsoft.com/wix/2006/wi')
-p=add(root,'Product',Id='*',Name=name,Manufacturer='Dirty Audio',Language='1033',Version='0.1.1',UpgradeCode='C3B481CF-FBC9-40A0-8FC3-AF9CCE724FC6')
+p=add(root,'Product',Id='*',Name=name,Manufacturer='Dirty Audio',Language='1033',Version='0.1.2',UpgradeCode='C3B481CF-FBC9-40A0-8FC3-AF9CCE724FC6')
 add(p,'Package',InstallerVersion='500',Compressed='yes',InstallScope='perUser')
 add(p,'Media',Id='1',Cabinet='audio.cab',EmbedCab='yes')
 add(p,'Property',Id='ARPNOMODIFY',Value='1')

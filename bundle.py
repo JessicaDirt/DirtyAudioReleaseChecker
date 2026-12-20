@@ -8,7 +8,7 @@ for osname in ('linux','windows'):
     runtime = prefix+'runtime/'
     with zipfile.ZipFile('DirtyAudioChecker-'+title+'-x64.zip','w',zipfile.ZIP_DEFLATED,compresslevel=5) as out:
         launcher = 'Start Linux.sh' if osname=='linux' else 'Start Windows.cmd'
-        for file in (launcher,'Jessica.ico','app.py','index.html','portable.py','README.md','requirements.txt','check.py','bundle.py'):
+        for file in (launcher,'LICENSE','Jessica.ico','app.py','index.html','portable.py','README.md','requirements.txt','check.py','bundle.py'):
             out.write(file,prefix+file)
         def add(name, data, executable=False):
             entry=zipfile.ZipInfo(runtime+name)

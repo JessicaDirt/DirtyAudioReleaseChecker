@@ -8,6 +8,70 @@ ff = imageio_ffmpeg.get_ffmpeg_exe()
 N = 8192
 
 
+def trim_bounds(x, rate):
+    first = last = None
+    threshold = 10**(-50/20)
+    for start in range(0, len(x), rate):
+        active = np.any(abs(x[start:start+rate]) > threshold, axis=1)
+        if active.any():
+            if first is None:
+                first = start + int(active.argmax())
+            last = start + len(active) - int(active[::-1].argmax()) - 1
+    if first is None:
+        return None
+    return dict(first=first/rate, last=last/rate,
+                tail=(len(x)-last-1)/rate, end=min(len(x),last+1+rate//2)/rate)
+
+
+def band_levels(power, rate):
+    edges = [20, 60, 250, 500, 2000, 6000, 20000]
+    bins = np.searchsorted(np.fft.rfftfreq(N, 1/rate), edges)
+    totals = [power[a:b].sum() for a,b in zip(bins,bins[1:])]
+    total = sum(totals)
+    return [float(10*np.log10(value/total)) if value and edge < rate/2 else None
+            for value,edge in zip(totals,edges)]
+
+
+def track_stats(x, rate):
+    channels = x.shape[1]
+    sums = np.zeros(channels)
+    products = np.zeros((channels, channels))
+    peak = 0
+    sections = []
+    block_size = 10*rate
+    for start in range(0, len(x), block_size):
+        block = x[start:start+block_size]
+        energy = 0
+        for offset in range(0, len(block), rate):
+            samples = block[offset:offset+rate].astype(np.float64)
+            peak = max(peak, float(abs(samples).max()))
+            sums += samples.sum(axis=0)
+            matrix = samples.T @ samples
+            products += matrix
+            energy += matrix.trace()
+        if len(block) == block_size:
+            sections.append(dict(start=start//rate, rms=power_db(energy/block.size)))
+
+    mean = sums/len(x)
+    powers = products.diagonal()/len(x)
+    correlation = balance = None
+    if channels == 2:
+        covariance = products/len(x) - np.outer(mean, mean)
+        if min(covariance.diagonal()) > 1e-18:
+            scale = np.sqrt(covariance[0,0]*covariance[1,1])
+            correlation = float(np.clip(covariance[0,1]/scale, -1, 1))
+        if min(powers) > 0:
+            balance = power_db(powers[0]/powers[1])
+    rms = power_db(powers.mean())
+    return dict(correlation=correlation, balance=balance, levels=list(map(power_db,powers)),
+                sections=sections, rms=rms, crest=power_db(peak**2)-rms if peak else None,
+                dc=[i for i,v in enumerate(mean) if abs(v) >= .01])
+
+
+def power_db(value):
+    return float(10*np.log10(value)) if value > 0 else None
+
+
 def spectrum(x, rate):
     size = min(N, len(x))
     win = np.hanning(size) if size > 3 else np.ones(size)
@@ -28,7 +92,7 @@ def spectrum(x, rate):
     power *= 4/(win.sum()**2*count)
     power[[0,-1]] /= 4
     peak = int(power[1:].argmax()+1)
-    return dict(db=(10*np.log10(np.maximum(power,1e-15))).round(2).tolist(),
+    return dict(bands=band_levels(power, rate), db=(10*np.log10(np.maximum(power,1e-15))).round(2).tolist(),
                 peak=round(peak*rate/N,1) if power[peak] else None)
 
 
@@ -46,7 +110,7 @@ def decode(folder, fmt):
     log = result.stderr.decode(errors='replace')
     info = re.search(r'Audio: ([^,\n]+), (\d+) Hz, (mono|stereo|[12] channels), ([^,\n]+)',log.split('Output #')[0])
     if result.returncode or not info or not raw.stat().st_size:
-        raise ValueError('Cannot decode. Use a valid mono or stereo WAV or FLAC.')
+        raise ValueError('Cannot decode. Use a valid mono or stereo WAV, FLAC or MP3.')
     codec, rate, layout, sample = info.groups()
     rate = int(rate)
     channels = 1 if layout in ('mono','1 channels') else 2
@@ -77,9 +141,11 @@ def decode(folder, fmt):
             issues.append([i/rate,min(i+hop,len(x))/rate,'Near full scale'])
     if quiet is not None and (len(x)-quiet >= rate*.2 or quiet==0):
         issues.append([quiet/rate,len(x)/rate,'Silence'])
-    data = dict(rate=rate,channels=channels,bits=int(bits[1]) if bits else None,
+    lossy = fmt == 'mp3' or codec.startswith(('mp3','mp2','aac','adpcm','wmav'))
+    data = dict(rate=rate,channels=channels,lossy=lossy,bits=int(bits[1]) if bits and not lossy else None,
                 duration=len(x)/rate, integrated=meter('I'),lra=meter('LRA'),
                 tp=meter('Peak'),moments=moments,issues=sorted(issues),
+                trim=trim_bounds(x,rate), stats=track_stats(x,rate),
                 wave=envelope(x),spec=spectrum(x,rate))
     return x,data
 
@@ -110,7 +176,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.stopping = True
                 return self.reply(True)
             n=int(self.headers['Content-Length'])
-            if self.path in ('/wav','/flac'):
+            if self.path in ('/wav','/flac','/mp3'):
                 track=None
                 if temp:
                     temp.cleanup()
