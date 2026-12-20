@@ -10,6 +10,8 @@ The installer is unsigned. Windows may show a security prompt. Installation, WAV
 
 ## Portable ZIPs
 
+[Portable downloads are available in v0.1.0](https://github.com/JessicaDirt/DirtyAudioReleaseChecker/releases/tag/v0.1.0).
+
 1. Copy the ZIP for your operating system to the computer, including by USB if offline. Use Extract All or Extract Here into a **new folder**. Keep the runtime folder next to the launcher.
 2. **Windows x64** — double-click **Start Windows.cmd**. Leave the console open. No commands are needed.
 3. **Linux x86-64** — double-click **Start Linux.sh** and choose Run. If it opens as text, use Properties → Permissions → Allow executing file as program, then right-click → Run as a Program. Use a local drive that allows programs to run.
@@ -37,4 +39,4 @@ Portable CPython 3.12.10, NumPy 1.26.4, imageio-ffmpeg 0.6.0 with FFmpeg 7.0.2 (
 
 For a developer rebuild with bundle.py, supply kits/python.zip (python.org python-3.12.10-embed-amd64.zip), kits/python.tar.gz (Astral python-build-standalone release 20250409, CPython 3.12.10 x86_64-unknown-linux-gnu install_only_stripped), and the matching x64 PyPI wheels for both packages in kits/linux and kits/windows. This is unnecessary for normal use.
 
-For the MSI, extract the Windows ZIP in a clean build folder. Run make_msi.py there with Python 3 and wixl on PATH. It packages the entire DirtyAudioChecker subdirectory.
+For the MSI, run bundle.py first and extract its Windows ZIP in a clean build folder. Run make_msi.py there with Python 3 and wixl on PATH. It packages the entire DirtyAudioChecker subdirectory.
