@@ -18,7 +18,7 @@ Choose a flagged region below the charts and click **Zoom to selection**. This v
 
 ## Linux installer
 
-Download the [Linux x64 setup ZIP](https://github.com/JessicaDirt/DirtyAudioReleaseChecker/releases/download/v0.1.3/DirtyAudioChecker-Linux-x64.zip), extract it, then double-click **Install Linux.sh** and choose **Run**. If needed, enable executable permissions in Properties first. Search your applications menu for **Dirty Audio Release Checker** with Jessica’s headphone icon. You can delete the extracted copy afterward.
+Download the [Linux x64 setup ZIP](https://github.com/JessicaDirt/DirtyAudioReleaseChecker/releases/download/v0.1.3/DirtyAudioChecker-Linux-x64-r2.zip), extract it, then double-click **Install Linux.sh** and choose **Run**. If needed, enable executable permissions in Properties first. Search your applications menu for **Dirty Audio Release Checker** with Jessica’s headphone icon. You can delete the extracted copy afterward.
 
 Setup works offline for your user and installs under `~/.local/share/dirty-audio-release-checker` (or your XDG data directory). To update, quit the app and run the new installer. To remove it, quit and run **Uninstall Linux.sh** from the extracted or installed folder. The portable **Start Linux.sh** option is also included.
 
@@ -37,7 +37,7 @@ The installer is unsigned. Windows may show a security prompt. Installation, WAV
 3. **Linux x86-64** — double-click **Start Linux.sh** and choose Run. If it opens as text, use Properties → Permissions → Allow executing file as program, then right-click → Run as a Program. Use a local drive that allows programs to run.
 4. Close the desktop window or click **Quit app**. In browser mode use **Quit app** before closing the tab.
 
-The Linux window uses system GTK 3 and WebKitGTK 4.1 or 4.0. Windows uses Edge WebView2. If the desktop runtime is missing, the launcher can offer browser mode. No separate Python, FFmpeg, pip, administrator privileges, or internet connection needed. The package runs in place. Move the whole folder when stopped or delete it to uninstall. Use the same launcher after moving. Linux requires glibc, not Alpine/musl. ARM and 32-bit systems aren't supported. If a start fails, check that extraction completed and the files are allowed to run.
+The Linux r2 player streams decoded samples from the local checker for continuous playback. The Linux window uses system GTK 3 and WebKitGTK 4.1 or 4.0. Windows uses Edge WebView2. If the desktop runtime is missing, the launcher can offer browser mode. No separate Python, FFmpeg, pip, administrator privileges, or internet connection needed. The package runs in place. Move the whole folder when stopped or delete it to uninstall. Use the same launcher after moving. Linux requires glibc, not Alpine/musl. ARM and 32-bit systems aren't supported. If a start fails, check that extraction completed and the files are allowed to run.
 
 ### Inspect
 

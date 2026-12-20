@@ -181,6 +181,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.stopped.set()
                 return self.reply(True)
             n=int(self.headers['Content-Length'])
+            if self.path == '/pcm' and track and 0 < n <= 16:
+                start = int(self.rfile.read(n))
+                samples, info = track
+                if not 0 <= start < len(samples):
+                    return self.send_error(416)
+                chunk = samples[start:start + info['rate']]
+                return self.reply(chunk.tobytes(), mime='application/octet-stream')
             if self.path in ('/wav','/flac','/mp3'):
                 track=None
                 if temp:

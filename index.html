@@ -33,7 +33,11 @@ canvas{width:100%;height:165px;display:block;touch-action:none}#wave{cursor:cros
 <article><div class=row><h2>Waveform <small>Combined min / max · amplitude (FS) · time (s)</small></h2>
 <button id=zoom>Zoom to selection</button><button id=reset>Full view</button><button id=clear>Clear</button></div>
 <canvas id=wave></canvas>
-<div class=row><audio controls></audio><label><input type=checkbox id=mono> Mono check</label>
+<div class=row><audio controls></audio>
+<div id=transport class=row hidden>
+<button id=toggle>Play</button><input type=range min=0 step=.01 id=seek aria-label="Playback position">
+<small id=position></small><label>Volume <input type=range id=volume min=0 max=1 step=.01 value=.8 style="width:75px"></label>
+</div><label><input type=checkbox id=mono> Mono check</label>
 <button id=play>Play selection</button><span id=range class=gold>Drag across the waveform to compare</span></div></article>
 <article><div class=row><h2>Average power spectrum <small>Channel mean · dBFS/bin · log frequency (Hz)</small></h2>
 <span class=mint id=full></span><span class=gold id=part></span></div><div id=spectrum><canvas id=freq></canvas><div><b id=leader></b><div id=bands></div><small>Track · dB relative to total band power</small></div></div>
@@ -42,8 +46,10 @@ canvas{width:100%;height:165px;display:block;touch-action:none}#wave{cursor:cros
 <aside><select id=issues></select> Choose a region to inspect · Silence ≤ −80 dBFS for ≥ 0.2 s · Near full scale ≥ 0.99996 FS may indicate clipping</aside>
 </main>
 <script>
-const $=s=>document.querySelector(s), wave=$('#wave'),audio=$('audio'),mint='#69e1c2',gold='#ffbd68'
+const $=s=>document.querySelector(s), wave=$('#wave'),mint='#69e1c2',gold='#ffbd68'
 let d,view,sel,trace,points,start,ctx,gain,source,url,stopAt,serial=0,busy=false
+const usePCM=/Linux/.test(navigator.userAgent)&&/AppleWebKit/.test(navigator.userAgent)&&!/Chrome|Chromium/.test(navigator.userAgent)
+const audio=usePCM?pcmPlayer():$('audio')
 async function post(path,body){
  let r=await fetch('/'+path,{method:'POST',body}),v=await r.json()
  if(!r.ok)throw Error(v)
@@ -161,7 +167,7 @@ async function openFile(f){
  $('#lossy').hidden=!d.lossy
  d.name=f.name+(d.lossy?' (Lossy source)':'');d.id=++trackId;renderChecks()
  if(url)URL.revokeObjectURL(url)
- audio.src=url=URL.createObjectURL(f)
+ audio.src=usePCM?null:(url=URL.createObjectURL(f))
  message(f.name+'   ·   '+d.duration.toFixed(3)+' s')
  let values=[['Integrated',+d.integrated<=-70?'Below gate':d.integrated+' LUFS'],['Loudness range',d.duration<3||+d.integrated<=-70?'—':d.lra+' LU'],['Max true peak',d.tp+' dBTP'],['Sample rate',d.rate+' Hz'],['Bit depth',d.bits||'—'],['Channels',d.channels===1?'1 mono':'2 stereo']]
  $('#meters').replaceChildren(...values.map(([k,v])=>{let box=document.createElement('div');box.textContent=k;let val=document.createElement('strong');val.textContent=v;box.append(val);return box}))
@@ -230,7 +236,115 @@ wave.onpointerup=e=>{
 }
 wave.onpointercancel=()=>{start=null;$('#clear').click()}
 window.onresize=draw
-$('#mono').onchange=()=>{
+// WebKitGTK can lose audio while its media element clock keeps advancing.
+// Queue a few seconds of the decoded PCM, using the audio device clock.
+function pcmPlayer(){
+ const controls=$('#transport'), toggle=$('#toggle'), seek=$('#seek')
+ const volume=$('#volume'), time=$('#position')
+ $('audio').remove()
+ controls.hidden=false
+ let context, output, timer, revision=0, position=0, anchor=null, running=false
+ const queued=new Set()
+ function current(){
+   if(anchor===null)return position
+   return Math.min(d.duration,Math.max(position,context.currentTime-anchor))
+ }
+ function display(){
+   toggle.textContent=running?'Pause':'Play'
+   seek.value=current()
+   time.textContent=clock(current())+' / '+clock(d.duration)
+   waveform()
+ }
+ function pause(){
+   revision++
+   clearInterval(timer)
+   position=current()
+   anchor=null
+   running=false
+   for(const node of queued)node.stop()
+   queued.clear()
+   if(d)display()
+ }
+ function configure(){
+   if(!output)return
+   output.channelCount=$('#mono').checked?1:2
+   output.gain.value=Number(volume.value)
+ }
+ async function play(){
+   if(running)return
+   if(position>=d.duration)position=0
+   const token=++revision
+   running=true
+   try{
+     if(!context){
+       context=new AudioContext()
+       output=context.createGain()
+       output.channelCountMode='explicit'
+       output.connect(context.destination)
+       configure()
+     }
+     await context.resume()
+     if(token!==revision)return
+     const rate=d.rate, channels=d.channels, frames=Math.round(d.duration*rate)
+     let cursor=Math.round(position*rate), loading=false
+     async function fill(){
+       if(loading||token!==revision||cursor>=frames||cursor/rate-current()>3)return
+       loading=true
+       try{
+         const response=await fetch('/pcm',{method:'POST',body:String(cursor)})
+         if(!response.ok)throw Error('PCM unavailable')
+         const data=new Float32Array(await response.arrayBuffer())
+         if(token!==revision)return
+         const block=context.createBuffer(channels,data.length/channels,rate)
+         for(let ch=0;ch<channels;ch++){
+           const samples=block.getChannelData(ch)
+           for(let i=0;i<samples.length;i++)samples[i]=data[i*channels+ch]
+         }
+         const node=context.createBufferSource()
+         node.buffer=block
+         node.connect(output)
+         node.onended=()=>queued.delete(node)
+         if(anchor===null||anchor+cursor/rate<context.currentTime)
+           anchor=context.currentTime+.04-cursor/rate
+         node.start(anchor+cursor/rate)
+         queued.add(node)
+         cursor+=block.length
+       }catch(error){
+         if(token===revision){pause();message('Playback stopped · '+error.message)}
+       }finally{loading=false}
+     }
+     timer=setInterval(()=>{
+       if(current()>=(stopAt??d.duration)){
+         pause()
+         stopAt=null
+       }else{fill();display()}
+     },40)
+     await fill()
+   }catch(error){
+     if(token===revision){pause();message('Audio device unavailable · '+error.message)}
+   }
+ }
+ const player={
+   play,pause,
+   set src(value){position=0;seek.max=d.duration;seek.value=0;time.textContent=clock(0)+" / "+clock(d.duration)},
+   get currentTime(){return current()},
+   set currentTime(value){
+     const resume=running
+     pause()
+     position=value
+     stopAt=null
+     display()
+     if(resume)play()
+   }
+ }
+ toggle.onclick=()=>{stopAt=null;if(running)pause();else play()}
+ seek.onchange=()=>{player.currentTime=Number(seek.value)}
+ volume.oninput=configure
+ $('#mono').onchange=configure
+ return player
+}
+
+if(!usePCM)$('#mono').onchange=()=>{
  if(!ctx){ctx=new AudioContext();source=ctx.createMediaElementSource(audio);gain=ctx.createGain();gain.channelCountMode='explicit';source.connect(gain).connect(ctx.destination)}
  ctx.resume();gain.channelCount=$('#mono').checked?1:2
 }
