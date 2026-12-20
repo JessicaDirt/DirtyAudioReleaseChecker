@@ -10,6 +10,9 @@ for osname in ('linux','windows'):
         launcher = 'Start Linux.sh' if osname=='linux' else 'Start Windows.cmd'
         for file in (launcher,'LICENSE','Jessica.ico','app.py','index.html','portable.py','README.md','requirements.txt','check.py','bundle.py'):
             out.write(file,prefix+file)
+        if osname == 'linux':
+            for file in ('Install Linux.sh', 'Uninstall Linux.sh', 'linux_setup.py', 'Jessica.png'):
+                out.write(file, prefix+file)
         def add(name, data, executable=False):
             entry=zipfile.ZipInfo(runtime+name)
             entry.external_attr=(0o100755 if executable else 0o100644)<<16

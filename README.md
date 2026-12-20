@@ -16,6 +16,12 @@ Choose a flagged region below the charts and click **Zoom to selection**. This v
 
 ![Zoomed waveform and spectrum for the flagged region at 4.00–4.10 seconds](docs/peak.png)
 
+## Linux installer
+
+Download the [Linux x64 setup ZIP](https://github.com/JessicaDirt/DirtyAudioReleaseChecker/releases/download/v0.1.2/DirtyAudioChecker-Linux-Setup-x64.zip), extract it, then double-click **Install Linux.sh** and choose **Run**. If needed, enable executable permissions in Properties first. Search your applications menu for **Dirty Audio Release Checker** with Jessica’s headphone icon. You can delete the extracted copy afterward.
+
+Setup works offline for your user and installs under `~/.local/share/dirty-audio-release-checker` (or your XDG data directory). To update, quit the app and run the new installer. To remove it, quit and run **Uninstall Linux.sh** from the extracted or installed folder. The portable **Start Linux.sh** option is also included.
+
 ## Windows installer
 
 Open [Releases](https://github.com/JessicaDirt/DirtyAudioReleaseChecker/releases/latest) and download **DirtyAudioChecker-Setup-x64.msi**. Double-click the MSI, then open **Dirty Audio Release Checker** from Start. Leave its console window open. If your browser does not open, use the local address printed there. Click **Quit app** before uninstalling from Windows Settings → Apps.
@@ -78,4 +84,4 @@ For the MSI, run bundle.py first and extract its Windows ZIP in a clean build fo
 
 ## License
 
-The original application code, tests and build scripts are available under the [MIT License](LICENSE). Jessica Dirt character artwork, including Jessica.ico, and project branding are excluded from that license. To build with your own branding, replace Jessica.ico before packaging. Third-party software retains its respective licenses.
+The original application code, tests and build scripts are available under the [MIT License](LICENSE). Jessica Dirt character artwork, including Jessica.ico and Jessica.png, and project branding are excluded from that license. To build with your own branding, replace Jessica.ico before packaging. Third-party software retains its respective licenses.
