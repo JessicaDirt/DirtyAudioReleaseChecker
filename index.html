@@ -17,12 +17,20 @@ canvas{width:100%;height:165px;display:block;touch-action:none}#wave{cursor:cros
 #spectrum{display:grid;grid-template-columns:minmax(0,1fr) 205px;gap:18px;align-items:center}
 #bands div{display:flex;justify-content:space-between;padding:5px 2px;border-bottom:2px solid transparent;background:linear-gradient(#69e1c2,#69e1c2) left bottom/var(--fill,0%) 2px no-repeat;font-variant-numeric:tabular-nums}
 @media(max-width:850px){#spectrum{grid-template-columns:100%}#bands{display:grid;grid-template-columns:repeat(2,1fr);gap:5px 16px}}
+#ab{margin:10px 0}#ab button[aria-pressed]{max-width:36%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#ab button[aria-pressed=true]{background:#69e1c2;color:#102320;font-weight:650}
+#toggle{min-width:78px}
+#position{font-variant-numeric:tabular-nums}
+#device{max-width:260px}
+#loadB{cursor:pointer;color:#69e1c2}
 </style>
 <header><h1><b>Dirty Audio</b> Release Checker</h1><small>Offline · WAV / FLAC / MP3</small>
-<label class="pick">Open audio<input hidden type=file accept=".wav,.flac,.mp3" id=file></label><button id="quit">Quit app</button></header>
+<label class="pick">Open audio<input multiple hidden type=file accept=".wav,.flac,.mp3" id=file></label><button id="quit">Quit app</button></header>
 <div class=row><b id=lossy class=gold hidden>Lossy source</b><div id=state role=status></div></div>
-<div id=empty><h2>Drop a WAV, FLAC or MP3 here</h2><p>Mono or stereo · Your original stays untouched</p></div>
+<div id=empty><h2>Drop one or two WAV, FLAC or MP3 files here</h2><p>Mono or stereo · Your original stays untouched</p></div>
 <main hidden>
+<div id=ab class=row hidden><button id=songA></button><button id=songB></button>
+<small id=pairTime></small><button id=removeB>Remove B</button></div>
 <section id=meters></section>
 <article id=checks>
 <div class=row><b id=trim></b><small id=edges></small></div>
@@ -33,11 +41,12 @@ canvas{width:100%;height:165px;display:block;touch-action:none}#wave{cursor:cros
 <article><div class=row><h2>Waveform <small>Combined min / max · amplitude (FS) · time (s)</small></h2>
 <button id=zoom>Zoom to selection</button><button id=reset>Full view</button><button id=clear>Clear</button></div>
 <canvas id=wave></canvas>
-<div class=row><audio controls></audio>
-<div id=transport class=row hidden>
+<div class=row><label id=loadB>+ Load B<input type=file id=second hidden accept=".wav,.flac,.mp3"></label>
+<div id=transport class=row>
 <button id=toggle>Play</button><input type=range min=0 step=.01 id=seek aria-label="Playback position">
 <small id=position></small><label>Volume <input type=range id=volume min=0 max=1 step=.01 value=.8 style="width:75px"></label>
 </div><label><input type=checkbox id=mono> Mono check</label>
+<label id=outputs hidden>Output <select id=device></select></label>
 <button id=play>Play selection</button><span id=range class=gold>Drag across the waveform to compare</span></div></article>
 <article><div class=row><h2>Average power spectrum <small>Channel mean · dBFS/bin · log frequency (Hz)</small></h2>
 <span class=mint id=full></span><span class=gold id=part></span></div><div id=spectrum><canvas id=freq></canvas><div><b id=leader></b><div id=bands></div><small>Track · dB relative to total band power</small></div></div>
@@ -47,19 +56,18 @@ canvas{width:100%;height:165px;display:block;touch-action:none}#wave{cursor:cros
 </main>
 <script>
 const $=s=>document.querySelector(s), wave=$('#wave'),mint='#69e1c2',gold='#ffbd68'
-let d,view,sel,trace,points,start,ctx,gain,source,url,stopAt,serial=0,busy=false
-const usePCM=/Linux/.test(navigator.userAgent)&&/AppleWebKit/.test(navigator.userAgent)&&!/Chrome|Chromium/.test(navigator.userAgent)
-const audio=usePCM?pcmPlayer():$('audio')
-async function post(path,body){
- let r=await fetch('/'+path,{method:'POST',body}),v=await r.json()
+let d,view,sel,trace,points,start,stopAt,serial=0,busy=false
+const audio=pcmPlayer()
+async function post(path,body,slot=active){
+ let r=await fetch('/'+path,{method:'POST',headers:trackHeaders(slot),body}),v=await r.json()
  if(!r.ok)throw Error(v)
  return v
 }
 $('#quit').onclick=async()=>{
  try{
-  await post('quit','')
   audio.pause()
-  if(url)URL.revokeObjectURL(url)
+  await post('quit','')
+
   document.body.textContent='Dirty Audio Release Checker stopped. You can close this tab.'
  }catch(e){message('Could not confirm shutdown. Check whether the app is still running.')}
 }
@@ -156,30 +164,120 @@ $('#pin').onclick=()=>{
 $('#forget').onclick=()=>{reference=null;renderComparison()}
 let trackId=0
 
-async function openFile(f){
- if(!f||busy)return
- let ext=f.name.split('.').pop().toLowerCase()
- if(!['wav','flac','mp3'].includes(ext))return message('Choose WAV, FLAC or MP3')
- $('#lossy').hidden=true;busy=true;serial++;audio.pause();d=null;sel=trace=stopAt=null
- $('main').hidden=true;$('#empty').hidden=true;message('Analyzing '+f.name+' …')
+const songs={A:null,B:null}
+let active='A'
+function duration(){
+ return songs.B?Math.min(songs.A.duration,songs.B.duration):d.duration
+}
+function trackHeaders(slot){
+ return {'X-Track':slot}
+}
+async function loadSong(file,slot){
+ const ext=file.name.split('.').pop().toLowerCase()
+ if(!['wav','flac','mp3'].includes(ext))throw Error('Choose WAV, FLAC or MP3')
+ message('Analyzing '+file.name+' …')
+ const song=await post(ext,file,slot)
+ song.filename=file.name
+ song.name=file.name+(song.lossy?' (Lossy source)':'')
+ song.id=++trackId
+ songs[slot]=song
+}
+async function loadFiles(files,slot){
+ if(!files.length||busy)return
+ if(files.length>2)return message('Choose one or two songs.')
+ busy=true
+ const previous=audio.currentTime
+ audio.pause()
+ serial++
  try{
- d=await post(ext,f)
+   await loadSong(files[0],slot)
+   if(files.length===2)await loadSong(files[1],'B')
+   activate(slot==='B'?'A':slot,true)
+   audio.currentTime=slot==='B'&&previous<duration()?previous:0
+ }catch(error){
+   if(songs.A)activate(active,true)
+   message(error.message)
+ }finally{busy=false}
+}
+function activate(slot,reset=false){
+ serial++
+ active=slot
+ d=songs[slot]
+ if(reset){
+   sel=trace=stopAt=null
+   start=null
+ }
+ $('#empty').hidden=true
+ $('main').hidden=false
  $('#lossy').hidden=!d.lossy
- d.name=f.name+(d.lossy?' (Lossy source)':'');d.id=++trackId;renderChecks()
- if(url)URL.revokeObjectURL(url)
- audio.src=usePCM?null:(url=URL.createObjectURL(f))
- message(f.name+'   ·   '+d.duration.toFixed(3)+' s')
+ $('#ab').hidden=!songs.B
+ $('#loadB').hidden=!!songs.B
+ for(const key of ['A','B']){
+   const button=$('#song'+key)
+   button.setAttribute('aria-pressed',String(key===active))
+   button.textContent=key+' · '+(songs[key]?.name??'')
+   button.title=button.textContent
+ }
+ $('#pairTime').textContent='Space switches · Shared playback to '+clock(duration())
+ renderChecks()
+ message(d.filename+'   ·   '+d.duration.toFixed(3)+' s')
  let values=[['Integrated',+d.integrated<=-70?'Below gate':d.integrated+' LUFS'],['Loudness range',d.duration<3||+d.integrated<=-70?'—':d.lra+' LU'],['Max true peak',d.tp+' dBTP'],['Sample rate',d.rate+' Hz'],['Bit depth',d.bits||'—'],['Channels',d.channels===1?'1 mono':'2 stereo']]
  $('#meters').replaceChildren(...values.map(([k,v])=>{let box=document.createElement('div');box.textContent=k;let val=document.createElement('strong');val.textContent=v;box.append(val);return box}))
  let list=$('#issues');list.replaceChildren(new Option(d.issues.length+' inspection regions',''))
  d.issues.forEach(([a,b,label],i)=>list.add(new Option(label+' · '+a.toFixed(2)+'–'+b.toFixed(2)+' s',i)))
- $('main').hidden=false;home()
- }catch(e){message(e.message);$('#empty').hidden=false}finally{busy=false}
+ home()
+ audio.refresh()
 }
-$('#file').onchange=e=>{openFile(e.target.files[0]);e.target.value=''}
+function switchSong(key){
+ if(busy||!songs.B||key===active)return
+ const oldView=view
+ const limit=stopAt
+ audio.choose(key)
+ trace=null
+ activate(key)
+ if(sel&&sel[0]<d.duration){
+   compare(sel[0],Math.min(sel[1],d.duration))
+   stopAt=limit
+ }else{
+   sel=null
+   draw()
+ }
+ if(oldView[0]>0&&oldView[1]<=d.duration&&sel)$('#zoom').click()
+}
+$('#songA').onclick=()=>switchSong('A')
+$('#songB').onclick=()=>switchSong('B')
+window.addEventListener('keydown',event=>{
+ if((event.code!=='Space'&&event.key!==' ')||!songs.B||event.altKey||event.ctrlKey||event.metaKey)return
+ if(event.target.matches?.('select,textarea,input[type=text]')||event.target.isContentEditable)return
+ event.preventDefault()
+ if(!event.repeat)switchSong(active==='A'?'B':'A')
+})
+$('#removeB').onclick=async()=>{
+ if(busy)return
+ busy=true
+ audio.pause()
+ try{
+   await post('clear','', 'B')
+   songs.B=null
+   activate('A',true)
+ }catch(error){message(error.message)}finally{busy=false}
+}
+function chooseFiles(event,slot){
+ const files=Array.from(event.target.files)
+ event.target.value=''
+ loadFiles(files,slot)
+}
+$('#file').onchange=event=>chooseFiles(event,'A')
+$('#second').onchange=event=>chooseFiles(event,'B')
 window.ondragover=e=>{e.preventDefault();document.body.className='over'}
 window.ondragleave=()=>document.body.className=''
-window.ondrop=e=>{e.preventDefault();window.ondragleave();openFile(e.dataTransfer.files[0])}
+window.ondrop=e=>{
+ e.preventDefault()
+ window.ondragleave()
+ const files=Array.from(e.dataTransfer.files)
+ const slot=files.length===2?'A':e.target.closest('#loadB,#songB')?'B':active
+ loadFiles(files,slot)
+}
 function plot(canvas,ticks,labels,lo,hi){
  let w=canvas.width=canvas.clientWidth,h=canvas.height=canvas.clientHeight,c=canvas.getContext('2d')
  let X=u=>48+u*(w-80),Y=v=>10+(hi-Math.min(hi,Math.max(lo,v)))/(hi-lo)*(h-36)
@@ -236,85 +334,170 @@ wave.onpointerup=e=>{
 }
 wave.onpointercancel=()=>{start=null;$('#clear').click()}
 window.onresize=draw
-// WebKitGTK can lose audio while its media element clock keeps advancing.
-// Queue a few seconds of the decoded PCM, using the audio device clock.
+// Schedule both decoded streams on one clock. Switch only the gain.
 function pcmPlayer(){
- const controls=$('#transport'), toggle=$('#toggle'), seek=$('#seek')
- const volume=$('#volume'), time=$('#position')
- $('audio').remove()
- controls.hidden=false
- let context, output, timer, revision=0, position=0, anchor=null, running=false
- const queued=new Set()
+ const toggle=$('#toggle'), seek=$('#seek'), volume=$('#volume')
+ const device=$('#device')
+ let direct=false, requests=Promise.resolve(), polling=false
+ function send(action,slot=active){
+   const body=JSON.stringify({volume:Number(volume.value),mono:$('#mono').checked,
+     device:device.value,start:position,end:Math.min(stopAt??Infinity,duration())})
+   const request=requests.then(()=>post(action,body,slot))
+   requests=request.catch(()=>{})
+   return request
+ }
+ function adjust(slot=active){
+   if(direct)send('adjust',slot).catch(error=>{pause();message(error.message)})
+ }
+ device.onchange=()=>{
+   const resume=running
+   pause()
+   if(resume)play()
+   device.blur()
+ }
+ let context,output,timer,revision=0,position=0,anchor=null,running=false
+ const queued=new Set(), gains={}
  function current(){
    if(anchor===null)return position
-   return Math.min(d.duration,Math.max(position,context.currentTime-anchor))
+   return Math.min(duration(),Math.max(position,context.currentTime-anchor))
  }
  function display(){
-   toggle.textContent=running?'Pause':'Play'
+   const label=running?'Pause':'Play'
+   if(toggle.textContent!==label)toggle.textContent=label
+   seek.max=duration()
    seek.value=current()
-   time.textContent=clock(current())+' / '+clock(d.duration)
+   $('#position').textContent=clock(current())+' / '+clock(duration())
    waveform()
  }
- function pause(){
+ function pause(release=true){
    revision++
    clearInterval(timer)
    position=current()
    anchor=null
    running=false
-   for(const node of queued)node.stop()
+   if(direct){
+     direct=false
+     send('pause').catch(error=>message(error.message))
+   }
+   if(output)output.gain.value=0
+   for(const node of queued){
+     node.disconnect()
+     node.stop()
+   }
    queued.clear()
+   // Release the device on pause so resume follows changed system outputs.
+   // Keep the context during a seek to avoid reopening the device on every jump.
+   if(release&&context){
+     output?.disconnect()
+     context.close().catch(()=>{})
+     context=output=null
+     delete gains.A
+     delete gains.B
+   }
    if(d)display()
  }
  function configure(){
+   if(direct)return adjust()
    if(!output)return
    output.channelCount=$('#mono').checked?1:2
    output.gain.value=Number(volume.value)
  }
+ function choose(key){
+   if(direct)return adjust(key)
+   if(!context)return
+   const now=context.currentTime
+   for(const slot of ['A','B']){
+     const param=gains[slot].gain
+     const level=param.value
+     param.cancelScheduledValues(now)
+     param.setValueAtTime(level,now)
+     param.linearRampToValueAtTime(slot===key?1:0,now+.012)
+   }
+ }
+ async function readBlock(slot,second){
+   const ctx=context
+   const {rate,channels}=songs[slot]
+   const response=await fetch('/pcm',{method:'POST',headers:trackHeaders(slot),body:String(Math.round(second*rate))})
+   if(!response.ok)throw Error('PCM unavailable')
+   const data=new Float32Array(await response.arrayBuffer())
+   const block=ctx.createBuffer(channels,data.length/channels,rate)
+   for(let ch=0;ch<channels;ch++){
+     const samples=block.getChannelData(ch)
+     for(let i=0;i<samples.length;i++)samples[i]=data[i*channels+ch]
+   }
+   return block
+ }
  async function play(){
-   if(running)return
-   if(position>=d.duration)position=0
+   if(running||busy)return
+   if(position>=duration())position=0
    const token=++revision
    running=true
+   display()
    try{
+     if(device.value){
+       direct=true
+       const update=state=>{
+         if(token!==revision)return
+         position=state.position
+         if(!state.playing||state.error){
+           pause()
+           stopAt=null
+           if(state.error)message(state.error)
+         }else display()
+       }
+       update(await send('play'))
+       if(token!==revision)return
+       timer=setInterval(async()=>{
+         if(polling)return
+         polling=true
+         try{update(await send('progress'))}
+         catch(error){if(token===revision){pause();message(error.message)}}
+         finally{polling=false}
+       },80)
+       return
+     }
      if(!context){
-       context=new AudioContext()
+       // Match common Linux Bluetooth/optical outputs for audition only.
+       if(navigator.platform.startsWith('Linux')){
+         try{context=new AudioContext({sampleRate:48000})}catch{}
+       }
+       if(!context)context=new AudioContext()
        output=context.createGain()
        output.channelCountMode='explicit'
        output.connect(context.destination)
-       configure()
+       for(const key of ['A','B']){
+         gains[key]=context.createGain()
+         gains[key].connect(output)
+       }
      }
+     configure()
+     choose(active)
      await context.resume()
      if(token!==revision)return
-     const rate=d.rate, channels=d.channels, frames=Math.round(d.duration*rate)
-     let cursor=Math.round(position*rate), loading=false
+     const slots=songs.B?['A','B']:['A']
+     let cursor=position, loading=false
      async function fill(){
-       if(loading||token!==revision||cursor>=frames||cursor/rate-current()>3)return
+       if(loading||token!==revision||cursor>=duration()||cursor-current()>3)return
        loading=true
        try{
-         const response=await fetch('/pcm',{method:'POST',body:String(cursor)})
-         if(!response.ok)throw Error('PCM unavailable')
-         const data=new Float32Array(await response.arrayBuffer())
+         const blocks=await Promise.all(slots.map(slot=>readBlock(slot,cursor)))
          if(token!==revision)return
-         const block=context.createBuffer(channels,data.length/channels,rate)
-         for(let ch=0;ch<channels;ch++){
-           const samples=block.getChannelData(ch)
-           for(let i=0;i<samples.length;i++)samples[i]=data[i*channels+ch]
-         }
-         const node=context.createBufferSource()
-         node.buffer=block
-         node.connect(output)
-         node.onended=()=>queued.delete(node)
-         if(anchor===null||anchor+cursor/rate<context.currentTime)
-           anchor=context.currentTime+.04-cursor/rate
-         node.start(anchor+cursor/rate)
-         queued.add(node)
-         cursor+=block.length
+         if(anchor===null||anchor+cursor<context.currentTime)anchor=context.currentTime+.04-cursor
+         blocks.forEach((block,i)=>{
+           const node=context.createBufferSource()
+           node.buffer=block
+           node.connect(gains[slots[i]])
+           node.onended=()=>queued.delete(node)
+           node.start(anchor+cursor,0,Math.min(block.duration,duration()-cursor))
+           queued.add(node)
+         })
+         cursor+=1
        }catch(error){
          if(token===revision){pause();message('Playback stopped · '+error.message)}
        }finally{loading=false}
      }
      timer=setInterval(()=>{
-       if(current()>=(stopAt??d.duration)){
+       if(current()>=Math.min(stopAt??Infinity,duration())){
          pause()
          stopAt=null
        }else{fill();display()}
@@ -325,16 +508,16 @@ function pcmPlayer(){
    }
  }
  const player={
-   play,pause,
-   set src(value){position=0;seek.max=d.duration;seek.value=0;time.textContent=clock(0)+" / "+clock(d.duration)},
+   play,pause,choose,refresh:display,
+   get paused(){return !running},
    get currentTime(){return current()},
    set currentTime(value){
      const resume=running
-     pause()
-     position=value
+     pause(!resume||value>=duration())
+     position=Math.min(value,duration())
      stopAt=null
      display()
-     if(resume)play()
+     if(resume&&position<duration())play()
    }
  }
  toggle.onclick=()=>{stopAt=null;if(running)pause();else play()}
@@ -343,13 +526,21 @@ function pcmPlayer(){
  $('#mono').onchange=configure
  return player
 }
-
-if(!usePCM)$('#mono').onchange=()=>{
- if(!ctx){ctx=new AudioContext();source=ctx.createMediaElementSource(audio);gain=ctx.createGain();gain.channelCountMode='explicit';source.connect(gain).connect(ctx.destination)}
- ctx.resume();gain.channelCount=$('#mono').checked?1:2
+$('#play').onclick=()=>{
+ if(!sel)return
+ if(sel[0]>=duration())return message('Remove B to play beyond the shared duration.')
+ audio.pause()
+ audio.currentTime=sel[0]
+ stopAt=sel[1]
+ audio.play()
 }
-$('#play').onclick=()=>{if(sel){audio.currentTime=sel[0];stopAt=sel[1];audio.play().catch(()=>message('Playback unavailable for this encoding'))}}
-audio.onplay=()=>{ctx?.resume();function tick(){if(audio.paused)return;if(stopAt!=null&&audio.currentTime>=stopAt)audio.pause();if(d)waveform();requestAnimationFrame(tick)}tick()}
-audio.onpause=()=>stopAt=null
-audio.onseeked=()=>{if(d)waveform()}
+post('outputs','','A').then(outputs=>{
+ const device=$('#device')
+ if(!Object.keys(outputs).length)return
+ device.add(new Option('System default','@DEFAULT_SINK@'))
+ for(const [id,name] of Object.entries(outputs))device.add(new Option(name,id))
+ device.add(new Option('Web audio',''))
+ if(!audio.paused)device.value=''
+ $('#outputs').hidden=false
+}).catch(()=>{})
 </script>

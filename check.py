@@ -40,6 +40,19 @@ def test(folder):
         errors=[]
         p.on('pageerror',lambda e:print(e,flush=True))
         p.on('pageerror',lambda e:errors.append(str(e)))
+        p.add_init_script('''const originalConnect=GainNode.prototype.connect;
+        GainNode.prototype.connect=function(target,...args){
+          if(target===this.context.destination){
+            window.meter=this.context.createAnalyser()
+            originalConnect.call(this,window.meter)
+          }
+          return originalConnect.call(this,target,...args)
+        }
+        window.measuredPeak=()=>{
+          const bins=new Float32Array(meter.frequencyBinCount)
+          meter.getFloatFrequencyData(bins)
+          return bins.indexOf(Math.max(...bins))*meter.context.sampleRate/meter.fftSize
+        }''')
         p.goto(server.stdout.readline().strip())
         def load(name):
             p.locator('#file').set_input_files(str(folder/name))
@@ -66,7 +79,7 @@ def test(folder):
         p.click('#play')
         wait('audio.currentTime>3.5')
         wait('audio.paused')
-        assert abs(p.eval_on_selector('audio','a=>a.currentTime')-5.7)<.15
+        assert abs(p.evaluate('audio.currentTime')-5.7)<.15
         load('phase.flac')
         expect(p.locator('#stereo')).to_contain_text('Possible phase trouble')
         expect(p.locator('#meters')).to_contain_text('2 stereo')
@@ -110,6 +123,42 @@ def test(folder):
         load('tones.wav')
         expect(p.locator('#lossy')).to_be_hidden()
         expect(p.locator('#difference')).to_contain_text('Lossy source')
+        p.locator('#second').set_input_files(str(folder/'sections.wav'))
+        expect(p.locator('#songB')).to_contain_text('sections.wav')
+        p.uncheck('#mono')
+        p.locator('#toggle').click(delay=150)
+        wait('audio.currentTime>1.1')
+        wait('Math.abs(measuredPeak()-440)<25')
+        before_switch=p.evaluate('audio.currentTime')
+        p.keyboard.press('Space')
+        expect(p.locator('#songB')).to_have_attribute('aria-pressed','true')
+        assert before_switch<=p.evaluate('audio.currentTime')<before_switch+.5
+        wait('Math.abs(measuredPeak()-110)<25')
+        p.keyboard.press('Space')
+        wait('Math.abs(measuredPeak()-440)<25')
+        p.locator('#toggle').click(delay=150)
+        paused=p.evaluate('audio.currentTime')
+        wait("meter.context.state==='closed'")
+        p.wait_for_timeout(300)
+        assert p.evaluate('audio.currentTime')==paused
+        p.keyboard.press('Space')
+        assert p.evaluate('audio.paused') and p.evaluate('audio.currentTime')==paused
+        expect(p.locator('#leader')).to_contain_text('Bass leads')
+        p.locator('#toggle').click(delay=150)
+        wait('audio.currentTime>'+str(paused+.2))
+        wait('Math.abs(measuredPeak()-110)<25')
+        p.evaluate('audio.currentTime=0.2')
+        wait('audio.currentTime>.45 && Math.abs(measuredPeak()-110)<25')
+        p.locator('#toggle').click(delay=150)
+        wait("meter.context.state==='closed'")
+        p.click('#removeB')
+        expect(p.locator('#ab')).to_be_hidden()
+        p.locator('#file').set_input_files([str(folder/'phase.flac'),str(folder/'preview.mp3')])
+        expect(p.locator('#songB')).to_contain_text('preview.mp3')
+        p.keyboard.press('Space')
+        expect(p.locator('#lossy')).to_be_visible()
+        select(.55,.95,1760)
+        print('PASS: A/B signal, timing, pause, pair load and selection')
         assert not errors,errors
         browser.close()
     assert before==hashes()

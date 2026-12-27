@@ -151,6 +151,98 @@ def decode(folder, fmt):
     return x,data
 
 
+# Optional Linux desktop output. Feed the existing float PCM straight to
+# PulseAudio / PipeWire, without routing playback through the embedded browser.
+class LinuxOutput:
+    def __init__(self):
+        self.devices = {}
+        self.process = None
+        self.position = 0
+        self.error = None
+
+    def outputs(self):
+        import shutil
+        if not (shutil.which('pacat') and shutil.which('pactl')):
+            return {}
+        try:
+            raw = subprocess.check_output(['pactl','-f','json','list','sinks'], timeout=2)
+            self.devices = {s['name']:s['description'] for s in json.loads(raw)}
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+            return {}
+        return self.devices
+
+    def stop(self):
+        proc = self.process
+        self.process = None
+        if proc is not None:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait()
+            self.worker.join()
+
+    def control(self, action, slot, opts):
+        if action == 'pause':
+            self.stop()
+        elif action in ('play','adjust'):
+            samples, info = tracks[slot]
+            volume = min(1., max(0., float(opts['volume'])))
+            self.settings = (samples, volume, bool(opts['mono']))
+            if action == 'play' or (self.process and self.rate != info['rate']):
+                self.stop()
+                self.error = None
+                self.rate = info['rate']
+                start = float(opts['start']) if action == 'play' else self.position
+                self.position = max(0, start)
+                self.end = min(float(opts['end']), *(d['duration'] for x,d in tracks.values()))
+                device = opts['device']
+                if device not in self.devices and device != '@DEFAULT_SINK@':
+                    raise ValueError('Choose an available audio output.')
+                self.process = subprocess.Popen([
+                    'pacat','--playback','--raw','--format=float32le','--channels=2',
+                    '--rate='+str(self.rate),'--device='+device,'--latency-msec=40',
+                    '--client-name=Dirty Audio Release Checker','--stream-name=Audition'
+                ], stdin=subprocess.PIPE, bufsize=0)
+                self.worker = threading.Thread(target=self.stream, args=(self.process,), daemon=True)
+                self.worker.start()
+        return dict(position=self.position, playing=self.process is not None and self.worker.is_alive(),
+                    error=self.error)
+
+    def stream(self, proc):
+        rate = self.rate
+        cursor, end = round(self.position*rate), round(self.end*rate)
+        previous = self.settings[0]
+        def stereo(x):
+            return np.broadcast_to(x[cursor:limit], (limit-cursor, 2))
+        try:
+            with proc.stdin as pipe:
+                while self.process is proc and cursor < end:
+                    limit = min(end, cursor+round(rate*.012))
+                    samples, volume, mono = self.settings
+                    block = stereo(samples)
+                    if samples is not previous:
+                        fade = np.linspace(0,1,len(block),dtype='f4')[:,None]
+                        block = stereo(previous)*(1-fade) + block*fade
+                        previous = samples
+                    if mono:
+                        block = np.broadcast_to(block.mean(axis=1,keepdims=True),block.shape)
+                    data = memoryview((block*volume).astype('<f4',copy=False).tobytes())
+                    while data:
+                        data = data[pipe.write(data):]
+                    cursor = limit
+                    self.position = max(self.position, cursor/rate-.06)
+            if proc.wait() and self.process is proc:
+                raise BrokenPipeError
+            if self.process is proc:
+                self.position = self.end
+        except (OSError, ValueError):
+            if self.process is proc:
+                self.error = 'Output unavailable. Choose another device or Web audio.'
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait()
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         if sys.stderr is not None:
@@ -173,7 +265,6 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(Path(__file__).with_name('index.html').read_bytes(),200,'text/html; charset=utf-8')
 
     def do_POST(self):
-        global track, temp
         if self.headers.get('Origin')!='http://'+host or self.headers.get('Host')!=host:
             return self.send_error(403)
         try:
@@ -181,6 +272,18 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.stopped.set()
                 return self.reply(True)
             n=int(self.headers['Content-Length'])
+            slot = self.headers.get('X-Track', 'A')
+            if slot not in ('A', 'B'):
+                return self.send_error(400)
+            if self.path == '/outputs':
+                return self.reply(output.outputs() if output else {})
+            if output and self.path in ('/play','/pause','/adjust','/progress') and 0 < n <= 1024:
+                return self.reply(output.control(self.path[1:],slot,json.loads(self.rfile.read(n))))
+            track = tracks.get(slot)
+            if self.path == '/clear':
+                track = None
+                release(slot)
+                return self.reply(True)
             if self.path == '/pcm' and track and 0 < n <= 16:
                 start = int(self.rfile.read(n))
                 samples, info = track
@@ -189,20 +292,24 @@ class Handler(BaseHTTPRequestHandler):
                 chunk = samples[start:start + info['rate']]
                 return self.reply(chunk.tobytes(), mime='application/octet-stream')
             if self.path in ('/wav','/flac','/mp3'):
-                track=None
-                if temp:
-                    temp.cleanup()
-                temp=tempfile.TemporaryDirectory()
-                folder=Path(temp.name)
-                with open(folder/'input','wb') as out:
-                    while n:
-                        b=self.rfile.read(min(n,1048576))
-                        if not b:
-                            raise ValueError('Incomplete file')
-                        out.write(b)
-                        n-=len(b)
-                track=decode(folder,self.path[1:])
-                data=track[1]
+                with tempfile.TemporaryDirectory(dir=storage.name) as staging:
+                    folder = Path(staging)
+                    with open(folder/'input','wb') as out:
+                        while n:
+                            chunk = self.rfile.read(min(n,1048576))
+                            if not chunk:
+                                raise ValueError('Incomplete file')
+                            out.write(chunk)
+                            n -= len(chunk)
+                    samples, data = decode(folder,self.path[1:])
+                    # Close the mapping before moving the file on Windows.
+                    del samples
+                    track = None
+                    release(slot)
+                    destination = Path(storage.name)/slot
+                    (folder/'pcm').replace(destination)
+                    tracks[slot] = (np.memmap(destination, dtype='<f4', mode='r')
+                                    .reshape(-1,data['channels']), data)
             elif self.path in ('/wave','/spec') and track and n<200:
                 x,d=track
                 a,b=json.loads(self.rfile.read(n))
@@ -218,8 +325,16 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(str(e) if isinstance(e,ValueError) else 'Analysis failed. Check file and temporary disk space.',400)
 
 
+def release(slot):
+    if output: output.stop()
+    tracks.pop(slot, None)
+    (Path(storage.name)/slot).unlink(missing_ok=True)
+
+
 if __name__=='__main__':
-    track=temp=None
+    tracks = {}
+    output = LinuxOutput() if sys.platform == 'linux' and not {'--browser','--no-browser'}.intersection(sys.argv) else None
+    storage = tempfile.TemporaryDirectory()
     with HTTPServer(('127.0.0.1',0),Handler) as server:
         host='127.0.0.1:'+str(server.server_port)
         print('http://'+host,flush=True)
@@ -247,6 +362,6 @@ if __name__=='__main__':
         except KeyboardInterrupt:
             pass
         finally:
-            track=None
-            if temp:
-                temp.cleanup()
+            if output: output.stop()
+            tracks.clear()
+            storage.cleanup()
